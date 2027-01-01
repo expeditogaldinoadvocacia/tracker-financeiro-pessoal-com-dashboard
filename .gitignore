@@ -1,0 +1,10 @@
+node_modules/
+*.json.bak
+.env*
+# dados financeiros e servidor com senha: nunca enviar
+Codigo-servidor.txt
+dados-*.json
+meu-financeiro-*.json
+*.xlsx
+*.csv
+*.zip
