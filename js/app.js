@@ -152,6 +152,8 @@ function linha(l) {
   const det = mov ? `${nomeConta(l.conta)} → ${nomeConta(l.destino)}` : [l.categoria + (l.sub ? ` (${l.sub})` : ''), l.descricao && l.local, FORMAS[l.forma], ['pf', 'pj'].includes(l.conta) && CONTAS[l.conta], l.tipo === 'aplicacao' && l.banco, l.usoReserva && `reserva ${l.reserva}`, l.perfil !== 'Pessoal' && l.perfil].filter((x, i) => x && !(i === 0 && tit === l.categoria && !l.sub)).join(' · ');
   return `<button class="lanc" style="--c:var(${COR[l.tipo]})" data-act="editar" data-v="${esc(l.id)}"><i></i><span><b>${esc(tit)}</b><span class="sub">${esc(det || 'Sem detalhes na planilha')}</span></span><span class="val">${l.tipo === 'ganho' ? '+' : ''}${R(l.tipo === 'ganho' || mov ? l.valor : -l.valor)}</span></button>`;
 }
+const LIXO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 11v5M14 11v5"/></svg>';
+const item = l => `<div class="item">${linha(l)}<button class="lixo" data-act="excluir" data-v="${esc(l.id)}" aria-label="Excluir ${esc(l.descricao || l.local || l.categoria)}, ${R(Math.abs(l.valor))}">${LIXO}</button></div>`;
 const nomeConta = c => c === 'aplicacao' ? 'Aplicação' : CONTAS[c] || 'A definir';
 function achados() {
   const q = norm(S.busca.trim());
@@ -169,7 +171,7 @@ function listaItens() {
   for (const l of A.slice(0, S.limite)) { const k = l.semDia ? l.data.slice(0, 7) : l.data; (porDia.get(k) || porDia.set(k, []).get(k)).push(l); }
   if (!A.length) return '<div class="vazio-msg"><p>Nenhum lançamento encontrado. Toque no microfone para registrar.</p></div>';
   return `<div class="opc"><span class="sub">${A.length} ${A.length > 1 ? 'lançamentos' : 'lançamento'} · Ganhos ${R(t.ganho)} · Gastos ${R(t.gasto)} · Aplicações ${R(t.aplicacao)}</span><button class="btn mini" data-act="lote">Alterar todos</button></div>`
-    + [...porDia].map(([d, x]) => `<div class="dia"><span>${d.length === 7 ? `${MESES[+d.slice(5) - 1]} de ${d.slice(0, 4)}, sem dia definido` : new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>${x.map(linha).join('')}`).join('')
+    + [...porDia].map(([d, x]) => `<div class="dia"><span>${d.length === 7 ? `${MESES[+d.slice(5) - 1]} de ${d.slice(0, 4)}, sem dia definido` : new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>${x.map(item).join('')}`).join('')
     + (A.length > S.limite ? `<button class="btn" style="width:100%;margin-top:10px" data-act="maisItens">Mostrar mais ${Math.min(100, A.length - S.limite)}</button>` : '');
 }
 function analise() {
@@ -198,7 +200,7 @@ function mais() {
   const c = S.cfg;
   return `<section class="carta"><h2>Aplicativo</h2>${S.instalar ? opc('instalar', 'Instalar no celular', 'Cria o ícone na tela inicial') : ''}${opc('conectar', 'Sincronização', S.url ? 'Conectada à sua planilha Google' : 'Ainda não conectada: os dados estão só neste aparelho')}${opc('bio', 'Entrar com rosto ou digital', S.bio ? 'Ativado neste aparelho. Toque para desativar' : 'Usa o desbloqueio do próprio celular')}${opc('senha', 'Trocar senha')}${opc('falaLiga', 'Confirmação falada', S.falar ? 'Ligada: o aplicativo diz em qual seção registrou' : 'Desligada')}${opc('bloquear', 'Bloquear agora')}</section>
   <section class="carta"><h2>Cadastros</h2>${opc('saldos', 'Saldos iniciais', c.saldos ? `Desde ${dataBr(c.saldos.data)}` : 'Não informados')}${opc('limites', 'Limites de gasto por categoria', Object.keys(c.limites).length ? `${Object.keys(c.limites).length} definidos` : 'Avisa quando passar do valor')}${opc('categorias', 'Categorias', 'Ganhos, gastos e aplicações')}${opc('nomes', 'Empresas', c.empresas.join(', '), 'empresas')}${opc('nomes', 'Bancos', `${c.bancos.length} cadastrados`, 'bancos')}</section>
-  <section class="carta"><h2>Cópias dos dados</h2>${opc('csv', 'Exportar para Excel', 'Arquivo CSV com todos os lançamentos')}${opc('backup', 'Salvar cópia de segurança')}${opc('restaurar', 'Restaurar cópia de segurança')}</section>
+  <section class="carta"><h2>Cópias dos dados</h2>${opc('csv', 'Exportar para Excel', 'Arquivo CSV com todos os lançamentos')}${opc('backup', 'Salvar cópia de segurança')}${opc('restaurar', 'Restaurar cópia de segurança')}${opc('excluidos', 'Lançamentos excluídos', 'Veja e recupere o que foi excluído')}</section>
   <section class="carta"><h2>O que você pode dizer</h2><div class="sub" style="display:grid;gap:8px;margin-top:10px">${['Gastei 45 reais de almoço no Sabor Caseiro, no pix da conta PF', 'Recebi 2 mil reais de honorários da Maria em espécie', 'Apliquei 500 reais na reserva de emergência no Nubank', 'Gastei 50 no mercado e 30 na farmácia, no débito da PF', 'Paguei 120 de material para o escritório no pix da conta PJ', 'Saquei 300 reais da conta PF', 'Transferi mil reais da PJ para a PF', 'Guardei 200 reais para o IPVA no Nubank', 'Paguei 900 reais de IPVA com a reserva, no pix da PF', 'Ontem paguei 1.500 reais da fatura do cartão pela conta PF'].map(x => `<span>“${x}”</span>`).join('')}</div></section>`;
 }
 
@@ -206,7 +208,7 @@ function mais() {
 let aoFechar = null;
 function abrir(titulo, corpo) { dlg.innerHTML = `<div class="corpo"><header><h2>${esc(titulo)}</h2><button class="x" data-act="fechar" aria-label="Fechar">✕</button></header>${corpo}</div>`; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
 const fechar = () => dlg.open && dlg.close();
-dlg.addEventListener('close', () => { rec?.abort(); rec = null; speechSynthesis?.cancel(); if (S.pend.length) { S.pend = []; toast('O lançamento parecido não foi registrado.'); } const f = aoFechar; aoFechar = null; dlg.innerHTML = ''; if (f) f(); else if (S.dentro) render(true); });
+dlg.addEventListener('close', () => { rec?.abort(); rec = null; speechSynthesis?.cancel(); if (S.pend.length) { S.pend = []; toast('O lançamento parecido não foi registrado.'); } S.volta = null; const f = aoFechar; aoFechar = null; dlg.innerHTML = ''; if (f) f(); else if (S.dentro) render(true); });
 dlg.addEventListener('click', e => { if (e.target === dlg) fechar(); });
 let tToast; function toast(t) { const a = $('#aviso'); a.textContent = t; a.className = 'on'; clearTimeout(tToast); tToast = setTimeout(() => a.className = '', 3800); }
 const campo = (n, rot, ctl, aj = '') => `<label class="campo" data-campo="${n}">${rot}${ctl}${aj ? `<small>${aj}</small>` : ''}</label>`;
@@ -239,7 +241,7 @@ function formLanc(l) {
     f.onclick = async e => {
       const t = e.target.dataset;
       if (t.tipo) { le(); v.tipo = t.tipo; v.sub = ''; desenha(); }
-      if ('excluir' in t) { if (!e.target.dataset.certeza) { e.target.dataset.certeza = 1; e.target.textContent = 'Toque de novo para excluir'; return; } await salvar({ ...l, excluido: true }); toast('Lançamento excluído.'); fechar(); }
+      if ('excluir' in t) A.excluir(l.id);
     };
     f.onchange = e => {
       const n = e.target.name; le();
@@ -277,7 +279,7 @@ function detalheReserva(nome) {
     if (dif) await salvarCfg('ajustes', { ...S.cfg.ajustes, [nome]: r.ajuste + dif });
     if (c && d.cobre.trim() !== (c.cobre || '')) await salvarCfg('categorias', categoriasLimpas().map(x => x.tipo === 'aplicacao' && x.nome === nome ? { ...x, cobre: d.cobre.trim() } : x));
     toast('Reserva atualizada.'); fechar();
-  }).insertAdjacentHTML('afterend', `<div><h3>Entradas e usos</h3>${L.slice(0, 60).map(linha).join('')}</div>`);
+  }).insertAdjacentHTML('afterend', `<div><h3>Entradas e usos</h3>${L.slice(0, 60).map(item).join('')}</div>`);
 }
 function detalheCat(nome, tipo) {
   const L = doPeriodo().filter(l => l.tipo === tipo && l.categoria === nome), todas = S.L.filter(l => l.tipo === tipo && l.categoria === nome), s = MESES.map((_, i) => C.soma(C.filtrar(todas, { ano: S.ano, mes: i + 1, perfil: S.perfil })));
@@ -286,7 +288,7 @@ function detalheCat(nome, tipo) {
   ${colunas({ rot: MESES.map(m => m.slice(0, 3)), marca: S.mes - 1, largura: 440, altura: 190, series: [{ nome, cor: COR[tipo], v: s }], ref: media > 0 ? { nome: 'Média', v: Math.round(media) } : null, dica: i => `${MESES[i]}: ${R(s[i])}` })}
   ${obs.map(o => `<p class="sub">${esc(o)}</p>`).join('')}
   ${subs.length ? `<h3>Detalhe</h3>${barras(subs, COR[tipo], R)}` : ''}${loc.length ? `<h3>${tipo === 'ganho' ? 'De quem recebeu' : 'Onde foi'}</h3>${barras(loc, COR[tipo], R)}` : ''}
-  <div><h3>Lançamentos</h3>${L.sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor).slice(0, 80).map(linha).join('') || '<p class="sub">Nenhum neste período.</p>'}</div>`);
+  <div><h3>Lançamentos</h3>${L.sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor).slice(0, 80).map(item).join('') || '<p class="sub">Nenhum neste período.</p>'}</div>`);
 }
 
 // ---------- voz ----------
@@ -378,8 +380,27 @@ const A = {
   mes: v => { S.mes = +v; S.limite = 60; render(true); }, perfil: v => { S.perfil = v; render(true); }, tipoCat: v => { S.tipoCat = v; render(true); },
   tabela: () => { S.tabela = !S.tabela; render(true); }, cmp: v => { S.b = v.split('-').map(Number); render(true); },
   verTipo: v => { S.tela = 'lista'; S.fTipo = v; S.fForma = S.fConta = S.busca = ''; render(); }, banco: v => { S.tela = 'lista'; S.fTipo = 'aplicacao'; S.busca = v; render(); },
-  reserva: detalheReserva, cat: (v, el) => detalheCat(v, el.dataset.t), maisItens: () => { S.limite += 100; $('#achados').innerHTML = listaItens(); }, sinc: () => S.sync === 'local' || S.sync === 'login' ? A.conectar() : sinc(true),
+  reserva: v => { S.volta = () => detalheReserva(v); S.volta(); }, cat: (v, el) => { const t = el.dataset.t; S.volta = () => detalheCat(v, t); S.volta(); }, maisItens: () => { S.limite += 100; $('#achados').innerHTML = listaItens(); }, sinc: () => S.sync === 'local' || S.sync === 'login' ? A.conectar() : sinc(true),
   fechar, voz: () => { telaVoz(); ouvir(); }, ouvir, novo: () => formLanc({}), editar: v => { const l = S.L.find(l => l.id === v); if (l) formLanc(l); },
+  excluir(v) {
+    const l = S.L.find(l => l.id === v); if (!l) return;
+    const sobra = l.tipo === 'aplicacao' && reservas(S.L, S.cfg.ajustes).get(l.categoria).saldo - l.valor;
+    const efeito = l.tipo === 'movimentacao' ? 'Os saldos das contas serão recalculados.' : l.tipo === 'ganho' ? 'O valor deixa de contar nos ganhos e no saldo.' : l.tipo === 'gasto' ? `O valor deixa de contar nos gastos.${l.usoReserva ? ` ${R(l.usoReserva)} voltam para a reserva ${esc(l.reserva)}.` : ''}` : `O valor deixa de contar nas aplicações e na reserva ${esc(l.categoria)}.`;
+    abrir(`Excluir ${TIPO1[l.tipo].toLowerCase()}?`, `<div class="forma"><div class="alerta">${cartao(l)}</div><p class="sub">${efeito}</p>${sobra < 0 ? `<p class="banner">Atenção: parte desse dinheiro já pagou um gasto. A reserva ficará negativa em ${R(-sobra)}.</p>` : ''}<p class="sub">Só este lançamento será excluído. Você pode recuperá-lo em Ajustes › Lançamentos excluídos.</p>
+    <div class="acoes"><button class="btn" data-nao>Cancelar</button><button class="btn excluir" data-sim>Excluir</button></div></div>`);
+    const volta = () => S.volta ? S.volta() : fechar();
+    dlg.querySelector('[data-nao]').onclick = volta;
+    dlg.querySelector('[data-sim]').onclick = async e => { e.currentTarget.disabled = true; await salvar({ ...l, excluido: true }); ultimos = ultimos.filter(u => u.id !== v); toast('Lançamento excluído.'); volta(); };
+  },
+  async excluidos() {
+    const L = (await todos('lanc')).filter(l => l.excluido).sort((a, b) => b.updatedAt - a.updatedAt);
+    abrir('Lançamentos excluídos', L.length ? `<p class="sub">Os mais recentes primeiro. Eles não contam em nenhum total.</p>${L.slice(0, 100).map(l => `<div class="item">${cartao(l)}<button class="btn mini" data-act="recuperar" data-v="${esc(l.id)}">Recuperar</button></div>`).join('')}` : '<p class="vazio-msg">Nenhum lançamento excluído.</p>');
+  },
+  async recuperar(v) {
+    const l = (await todos('lanc')).find(l => l.id === v); if (!l) return;
+    const x = { ...l, excluido: false };
+    await salvar(l.tipo === 'gasto' && l.reserva ? vincular(x, l.reserva, S.L, S.cfg.ajustes) : x); toast('Lançamento recuperado.'); A.excluidos();
+  },
   async desfazer(v) { const l = S.L.find(l => l.id === v); await salvar({ ...l, excluido: true }); ultimos = ultimos.filter(u => u.id !== v); toast('Lançamento desfeito.'); ultimos.length || S.pend.length ? telaPronto(S.faltas) : fechar(); },
   lote() {
     const n = achados().length, C_ = { forma: FORMAS, conta: CONTAS, perfil: lista_(['Pessoal', ...S.cfg.empresas]), banco: lista_(S.cfg.bancos), ...(S.fTipo && S.fTipo !== 'movimentacao' && { categoria: lista_(S.cfg.categorias.filter(c => c.tipo === S.fTipo).map(c => c.nome)) }) }, N = { forma: 'Forma', conta: 'Conta', perfil: 'Pessoal ou empresa', banco: 'Banco', categoria: 'Categoria' };
