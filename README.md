@@ -17,3 +17,9 @@ Controle financeiro pessoal: comando de voz, painéis por mês e ano, funcioname
 
 - **Reservas:** cada aplicação tem um saldo disponível. Quando chega um gasto que ela cobre (IPVA, OAB, matrícula...), o aplicativo pergunta se ele sai da reserva. A parte coberta aparece nos gastos, mas não desconta de novo do saldo.
 - **Parecidos:** antes de gravar, o aplicativo compara valor, data, local, seção e descrição. Se parecer repetido, só grava com a sua confirmação.
+
+## Uso rápido
+
+- **Registrar:** microfone, ou os botões Gastei, Recebi e Guardei no Início.
+- **Trocar o mês:** setas no topo, ou toque no nome do mês.
+- **Excluir:** toque na lixeira; "Desfazer" aparece por 8 segundos. Depois disso, recupere em Ajustes > Lançamentos excluídos.
