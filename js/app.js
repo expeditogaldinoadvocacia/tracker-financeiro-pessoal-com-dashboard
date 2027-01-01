@@ -225,7 +225,7 @@ function mais() {
 let aoFechar = null;
 function abrir(titulo, corpo) { dlg.innerHTML = `<div class="corpo"><header><h2>${esc(titulo)}</h2><button class="x" data-act="fechar" aria-label="Fechar">✕</button></header>${corpo}</div>`; if (!dlg.open && aviso.className === 'on') aviso.className = ''; if (aviso.className) dlg.append(aviso); if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
 const fechar = () => dlg.open && dlg.close();
-dlg.addEventListener('close', () => { rec?.abort(); rec = null; speechSynthesis?.cancel(); if (S.pend.length) { S.pend = []; toast('O lançamento parecido não foi registrado.'); } S.volta = null; const f = aoFechar; aoFechar = null; document.body.append(aviso); dlg.innerHTML = ''; if (f) f(); else if (S.dentro) render(true); });
+dlg.addEventListener('close', () => { soltarMic(); calar(); if (S.pend.length) { S.pend = []; toast('O lançamento parecido não foi registrado.'); } S.volta = null; const f = aoFechar; aoFechar = null; document.body.append(aviso); dlg.innerHTML = ''; if (f) f(); else if (S.dentro) render(true); });
 dlg.addEventListener('click', e => { if (e.target === dlg) fechar(); });
 const aviso = $('#aviso'); let tToast;
 function toast(t, rotulo, acao) {
@@ -341,29 +341,55 @@ function detalheCat(nome, tipo) {
 }
 
 // ---------- voz ----------
-let rec = null, ultimos = [];
-const falar = t => { if (!S.falar || !window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'pt-BR'; u.rate = 1.05; speechSynthesis.speak(u); };
+let rec = null, ultimos = [], pedido = 0, livreEm = 0, soltando = Promise.resolve(), tFala;
+const pausa = ms => new Promise(r => setTimeout(r, ms));
+/** Para a voz do aplicativo. Devolve true se ela estava falando: o celular precisa de um instante para liberar o som. */
+function calar() { clearTimeout(tFala); const v = window.speechSynthesis; if (!v || !(v.speaking || v.pending)) return false; v.cancel(); return true; }
+const falar = t => {
+  if (!S.falar || !window.speechSynthesis) return;
+  calar(); const u = new SpeechSynthesisUtterance(t); u.lang = 'pt-BR'; u.rate = 1.05; tFala = setTimeout(() => speechSynthesis.speak(u), 300);
+};
+/** Encerra a escuta atual e guarda o momento em que o microfone fica livre de verdade. */
+function soltarMic() {
+  pedido++; const r = rec; rec = null; if (!r) return;
+  soltando = new Promise(ok => { const fim = () => { livreEm = Date.now(); ok(); }; r.onstart = r.onresult = r.onerror = r.onspeechstart = null; r.onend = fim; setTimeout(fim, 1200); });
+  try { r.abort(); } catch { /* já encerrada */ }
+}
 function telaVoz(msg = '', texto = '') {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   abrir('Falar lançamento', `<div class="escuta"><button class="onda" data-act="ouvir" aria-label="Ouvir">${MIC}</button><p class="fala" id="fala" aria-live="polite">${esc(msg || (SR && navigator.onLine ? 'Toque e fale' : 'Escreva abaixo ou use o microfone do teclado.'))}</p></div>
   <form class="forma" data-form="texto">${campo('t', 'Ou escreva', `<textarea name="t" rows="2" placeholder="Gastei 45 reais de almoço no Sabor Caseiro, no pix da conta PF">${esc(texto)}</textarea>`)}<button class="btn p">Registrar</button></form>`);
-  dlg.querySelector('form').onsubmit = e => { e.preventDefault(); const b = e.target.querySelector('.btn.p'); if (b.disabled) return; b.disabled = true; rec?.abort(); entender(e.target.t.value); };
+  dlg.querySelector('form').onsubmit = e => { e.preventDefault(); const b = e.target.querySelector('.btn.p'); if (b.disabled) return; b.disabled = true; soltarMic(); entender(e.target.t.value); };
 }
-function ouvir() {
+async function ouvir(_, __, tentativa = 1) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (rec) { rec.stop(); return; }
+  if (rec) { try { rec.stop(); } catch { /* já parou */ } rec.encerrar(1500); return; }
   if (!SR) return telaVoz('Este navegador não tem reconhecimento de voz. Use o microfone do teclado no campo abaixo, ou abra no Chrome.');
   if (!navigator.onLine) { telaVoz('Sem internet, a escuta não funciona. Escreva ou use o microfone do teclado: o lançamento fica salvo e sincroniza depois.'); return dlg.querySelector('textarea').focus(); }
   if (!dlg.querySelector('.onda')) telaVoz();
-  speechSynthesis?.cancel();
-  let texto = '', erro = ''; const r = rec = new SR();
+  const meu = ++pedido, tela = t => { const f = $('#fala'); if (f) f.textContent = t; }, falava = calar();
+  tela('Preparando o microfone…');
+  // Abrir o microfone antes de a escuta anterior (ou a voz do aplicativo) terminar deixa o celular "ouvindo" mudo.
+  await soltando; await pausa(Math.max(falava ? 600 : 0, livreEm + 500 - Date.now(), 0));
+  if (meu !== pedido || !dlg.open || !dlg.querySelector('.onda')) return;
+  let texto = '', erro = '', ouviu = false, tMudo, tFim, acabou = false; const r = rec = new SR(), inicio = Date.now();
   r.lang = 'pt-BR'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-  const tela = t => { const f = $('#fala'); if (f) f.textContent = t; };
+  const fim = () => {
+    if (acabou || rec !== r) return; acabou = true; clearTimeout(tMudo); clearTimeout(tFim); rec = null; livreEm = Date.now();
+    dlg.querySelector('.onda')?.classList.remove('on'); if (!dlg.open) return;
+    if (texto.trim()) return entender(texto);
+    if (!ouviu && tentativa < 2 && (!erro || erro === 'mudo' || (erro === 'no-speech' && Date.now() - inicio < 2500))) return ouvir(0, 0, tentativa + 1); // tenta de novo sozinho
+    tela({ 'not-allowed': 'O microfone está bloqueado. Libere a permissão nas configurações do navegador para este site.', 'service-not-allowed': 'O reconhecimento de voz não está disponível aqui. No iPhone, ative a Siri e o Ditado, ou use o microfone do teclado.', network: 'O reconhecimento de voz precisa de internet. Escreva abaixo.', 'audio-capture': 'O microfone está em uso por outro aplicativo ou não foi encontrado.', mudo: 'O celular não liberou o microfone. Toque nele para tentar de novo, ou escreva abaixo.' }[erro] || 'Não ouvi nada. Toque no microfone e tente de novo.');
+  };
+  // Se o celular não avisar que terminou, encerra por conta própria em vez de esperar para sempre.
+  r.encerrar = ms => { clearTimeout(tFim); tFim = setTimeout(() => { if (rec !== r) return; soltarMic(); rec = r; fim(); }, ms); };
   r.onstart = () => { dlg.querySelector('.onda')?.classList.add('on'); tela('Ouvindo… diga o valor, o que foi, onde e como pagou.'); };
-  r.onresult = e => { texto = [...e.results].map(x => x[0].transcript).join(' '); tela(texto); };
-  r.onerror = e => { erro = { 'not-allowed': 'O microfone está bloqueado. Libere a permissão nas configurações do navegador para este site.', 'service-not-allowed': 'O reconhecimento de voz não está disponível aqui. No iPhone, ative a Siri e o Ditado, ou use o microfone do teclado.', 'no-speech': 'Não ouvi nada. Toque no microfone e tente de novo.', network: 'O reconhecimento de voz precisa de internet. Escreva abaixo.', 'audio-capture': 'Nenhum microfone encontrado.' }[e.error] || (e.error === 'aborted' ? '' : 'Não consegui ouvir. Tente de novo.'); };
-  r.onend = () => { if (rec !== r) return; rec = null; if (!dlg.open) return; dlg.querySelector('.onda')?.classList.remove('on'); if (texto.trim()) entender(texto); else tela(erro || 'Não ouvi nada. Toque no microfone e tente de novo.'); };
-  try { r.start(); } catch { rec = null; tela('Toque no microfone para começar.'); }
+  r.onspeechstart = () => { ouviu = true; };
+  r.onresult = e => { ouviu = true; clearTimeout(tMudo); texto = [...e.results].map(x => x[0].transcript).join(' '); tela(texto); r.encerrar(e.results[e.results.length - 1].isFinal ? 1500 : 5000); };
+  r.onerror = e => { erro = e.error === 'aborted' ? '' : e.error; };
+  r.onend = fim;
+  tMudo = setTimeout(() => { if (rec === r && !texto) { erro = 'mudo'; r.encerrar(0); } }, 8000);
+  try { r.start(); } catch { erro = 'mudo'; fim(); }
 }
 async function entender(frase) {
   const ap = /^(?:por favor |pode )?(?:apag|exclu|remov|desfa[cz])\w*(?: (?:o|a|meu|minha|esse|essa|este|esta|isso))*( ultim[oa])?(?: (lancamento|registro|gasto|ganho|aplicacao))?[.!]?$/.exec(norm(frase).trim());
