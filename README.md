@@ -12,3 +12,8 @@ Controle financeiro pessoal: comando de voz, painéis por mês e ano, funcioname
 
 ## Desenvolvimento
 `npm test` roda os testes. Ao publicar mudanças, aumente `VERSAO` em `sw.js` para os aparelhos receberem a atualização.
+
+## Reservas e lançamentos parecidos
+
+- **Reservas:** cada aplicação tem um saldo disponível. Quando chega um gasto que ela cobre (IPVA, OAB, matrícula...), o aplicativo pergunta se ele sai da reserva. A parte coberta aparece nos gastos, mas não desconta de novo do saldo.
+- **Parecidos:** antes de gravar, o aplicativo compara valor, data, local, seção e descrição. Se parecer repetido, só grava com a sua confirmação.

@@ -15,7 +15,7 @@ export const PADRAO = {
     c('gasto', 'Mercantil', 'mercado*,supermercado*,mercadinho*,mercearia*,feira,atacadao*,assai*,atacarejo*,hortifruti*,acougue*,frutas,verduras,carne,compras do mes*,cesta basica,produtos de limpeza,carrefour*,frigorifico*,rancho'),
     c('gasto', 'Alimentação', 'almoco*,almocei*,almocar*,jantar*,jantei*,janta*,lanche*,lanchei*,cafe da manha*,cafe,cafeteria*,restaurante*,pizza*,pizzaria*,hamburguer*,hamburgueria*,ifood*,padaria*,pao,sorvete,sorveteria*,acai,churrascaria*,churrasco,espetinho*,sushi*,marmita*,quentinha*,refeicao*,comida,bar*,cerveja,refrigerante,suco,salgado,pastel,pastelaria*,tapioca,lanchonete*,agua mineral*,agua de coco*,bolo,doce,chocolate,self service*,buffet*,comi', { flex: true }),
     c('gasto', 'Veículo (Gasolina/Manutenção)', 'gasolina*,combustivel*,etanol*,diesel*,posto*,abasteci*,abastecimento*,troca de oleo*,pneu*,oficina*,mecanico*,lava jato*,lavagem do carro*,estacionamento*,pedagio*,revisao,carro,moto,seguro do carro*,bateria,borracharia*'),
-    c('gasto', 'Impostos', 'imposto*,ipva*,iptu*,imposto de renda*,darf*,inss*,licenciamento*,multa,simples nacional*', { subs: ['IPVA', 'IPTU', 'IR'] }),
+    c('gasto', 'Impostos', 'imposto*,ipva*,iptu*,imposto de renda*,darf*,inss*,licenciamento*,multa,simples nacional*', { subs: ['IPVA', 'IPTU', 'IR', 'Licenciamento'] }),
     c('gasto', 'Escola', 'escola*,mensalidade,colegio*,livro,caderno', { subs: ['Mensalidade', 'Material Escolar', 'Matrícula', 'Farda'] }),
     c('gasto', 'Diarista', 'faxina*,faxineira*'),
     c('gasto', 'Compras Avulsas', 'roupa*,sapato*,tenis,camisa*,calca*,bermuda*,vestido*,meia*,perfume*,shopee*,amazon*,mercado livre***,shein*,magalu*,loja,presente,eletronico*,celular*,tapete,utensilio,brinquedo,curso', { flex: true }),
@@ -37,4 +37,5 @@ export const PADRAO = {
   anos: [],
   limites: {},
   saldos: null,
+  ajustes: {}, // correção do valor guardado em cada reserva
 };

@@ -1,13 +1,14 @@
 /**
- * MEU FINANCEIRO - servidor de sincronização
- * Cole este arquivo em: planilha > Extensões > Apps Script, e implante como "App da Web"
+ * MEU FINANCEIRO - servidor de sincronizacao (versao 2)
+ * Cole em um projeto do Apps Script e implante como "App da Web"
  * (Executar como: Eu | Quem pode acessar: Qualquer pessoa). O acesso aos dados exige login e senha.
  */
 const LOGIN_INICIAL = 'SEU_LOGIN';
 const SENHA_INICIAL = 'SUA_SENHA';
+const ID_PLANILHA = ''; // vazio: usa a planilha em que o script foi criado
 
 const ABA = 'Lançamentos', ABA_CFG = 'Config';
-const COLS = ['ID', 'Tipo', 'Data', 'Ano', 'Mês', 'Valor (R$)', 'Categoria', 'Subcategoria', 'Descrição', 'Local / Quem', 'Forma', 'Conta', 'Destino', 'Perfil', 'Banco', 'Observação', 'Sem dia', 'Excluído', 'Atualizado em', 'Revisão'];
+const COLS = ['ID', 'Tipo', 'Data', 'Ano', 'Mês', 'Valor (R$)', 'Categoria', 'Subcategoria', 'Descrição', 'Local / Quem', 'Forma', 'Conta', 'Destino', 'Perfil', 'Banco', 'Observação', 'Sem dia', 'Excluído', 'Atualizado em', 'Revisão', 'Reserva', 'Valor da reserva', 'Já resgatado', 'Marcas'];
 const CFG = ['Chave', 'Valor', 'Atualizado em', 'Revisão'];
 const DIAS_TOKEN = 180, MAX_ERROS = 8;
 
@@ -30,6 +31,12 @@ function doPost(e) {
     r = { ok: false, erro: 'Erro no servidor: ' + x.message };
   }
   return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
+}
+
+let _ss;
+function planilha_() { return _ss || (_ss = ID_PLANILHA ? SpreadsheetApp.openById(ID_PLANILHA) : SpreadsheetApp.getActive()); }
+function gatilho_() { // edições feitas direto na planilha também chegam ao aplicativo
+  try { if (!ScriptApp.getProjectTriggers().length) ScriptApp.newTrigger('aoEditar').forSpreadsheet(planilha_().getId()).onEdit().create(); } catch (x) { console.error(x); }
 }
 
 // ---------- acesso ----------
@@ -56,6 +63,7 @@ function login_(p) {
       return { ok: false, codigo: 'senha', erro: 'Login ou senha incorretos.' };
     }
     cache.remove('erros');
+    gatilho_();
     return { ok: true, token: novoToken_(c), login: c.login };
   } finally { lock.releaseLock(); }
 }
@@ -81,23 +89,27 @@ function trocarSenha_(p) {
 
 // ---------- dados ----------
 function aba_(nome, cab) {
-  const ss = SpreadsheetApp.getActive();
+  const ss = planilha_();
   let s = ss.getSheetByName(nome);
   if (!s) { s = ss.insertSheet(nome); s.getRange(1, 1, 1, cab.length).setValues([cab]).setFontWeight('bold'); s.setFrozenRows(1); }
   if (s.getMaxColumns() < cab.length) s.insertColumnsAfter(s.getMaxColumns(), cab.length - s.getMaxColumns());
+  const faltam = s.getRange(1, 1, 1, cab.length).getValues()[0].some(x => !x);
+  if (faltam) s.getRange(1, 1, 1, cab.length).setValues([cab]);
   return s;
 }
 function linhas_(s, n) { const u = s.getLastRow(); return u < 2 ? [] : s.getRange(2, 1, u - 1, n).getValues(); }
 function txt_(v) { v = v == null ? '' : String(v).slice(0, 2000); return /^[=+\-@']/.test(v) ? "'" + v : v; } // texto nunca vira fórmula
-function data_(v) { return v instanceof Date ? Utilities.formatDate(v, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), 'yyyy-MM-dd') : String(v); }
+function data_(v) { return v instanceof Date ? Utilities.formatDate(v, planilha_().getSpreadsheetTimeZone(), 'yyyy-MM-dd') : String(v); }
 function paraObj_(l) {
   return { id: String(l[0]), tipo: String(l[1]), data: data_(l[2]), valor: Math.round(Number(l[5]) * 100) || 0, categoria: String(l[6]), sub: String(l[7]), descricao: String(l[8]), local: String(l[9]),
-    forma: String(l[10]), conta: String(l[11]), destino: String(l[12]), perfil: String(l[13]), banco: String(l[14]), obs: String(l[15]), semDia: l[16] === 'SIM', excluido: String(l[17]).toUpperCase() === 'SIM', updatedAt: Number(l[18]) || 0 };
+    forma: String(l[10]), conta: String(l[11]), destino: String(l[12]), perfil: String(l[13]), banco: String(l[14]), obs: String(l[15]), semDia: l[16] === 'SIM', excluido: String(l[17]).toUpperCase() === 'SIM', updatedAt: Number(l[18]) || 0,
+    reserva: String(l[20] || ''), usoReserva: Math.round(Number(l[21]) * 100) || 0, usoResgatado: Math.round(Number(l[22]) * 100) || 0, repetido: /R/.test(l[23]), semReserva: /N/.test(l[23]) };
 }
 function paraLinha_(o, rev) {
   const d = String(o.data);
   return [txt_(o.id), txt_(o.tipo), d, Number(d.slice(0, 4)), Number(d.slice(5, 7)), Math.round(o.valor) / 100, txt_(o.categoria), txt_(o.sub), txt_(o.descricao), txt_(o.local),
-    txt_(o.forma), txt_(o.conta), txt_(o.destino), txt_(o.perfil), txt_(o.banco), txt_(o.obs), o.semDia ? 'SIM' : '', o.excluido ? 'SIM' : '', Number(o.updatedAt), rev];
+    txt_(o.forma), txt_(o.conta), txt_(o.destino), txt_(o.perfil), txt_(o.banco), txt_(o.obs), o.semDia ? 'SIM' : '', o.excluido ? 'SIM' : '', Number(o.updatedAt), rev,
+    txt_(o.reserva), o.usoReserva ? Math.round(o.usoReserva) / 100 : '', o.usoResgatado ? Math.round(o.usoResgatado) / 100 : '', (o.repetido ? 'R' : '') + (o.semReserva ? 'N' : '')];
 }
 function valido_(o) {
   return o && /^[\w-]{1,64}$/.test(o.id) && /^\d{4}-\d{2}-\d{2}$/.test(o.data) && isFinite(o.valor) && ['ganho', 'gasto', 'aplicacao', 'movimentacao'].indexOf(o.tipo) >= 0 && isFinite(o.updatedAt);
@@ -141,14 +153,14 @@ function sync_(p) {
     gravar_(sc, CFG.length, mudaC, novaC);
     SpreadsheetApp.flush();
 
-    return { ok: true, rev: rev,
+    return { ok: true, versao: 2, rev: rev,
       lancamentos: L.filter((l, i) => l[0] && !mudaL[i] && (saiL[i] || Number(l[19]) > desde)).map(paraObj_),
       config: C.filter((l, i) => l[0] && !mudaC[i] && (saiC[i] || Number(l[3]) > desde)).map(l => ({ k: String(l[0]), v: JSON.parse(l[1]), updatedAt: Number(l[2]) || 0 })) };
   } finally { lock.releaseLock(); }
 }
 
 /** Edições feitas direto na planilha também chegam ao aplicativo. Para excluir, escreva SIM em "Excluído". */
-function onEdit(e) {
+function aoEditar(e) {
   const s = e.range.getSheet();
   if (s.getName() !== ABA) return;
   const ini = Math.max(2, e.range.getRow()), n = e.range.getLastRow() - ini + 1;

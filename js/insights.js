@@ -1,5 +1,6 @@
 // Análise crítica automática. Cada regra só fala quando os números sustentam.
 import { MESES } from './padroes.js';
+import { reservasPara } from './reservas.js';
 import { filtrar, totais, agrupar, soma, ultimoMes, chaveMes, serieAnual } from './calc.js';
 const R = v => (v / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const P = v => Math.round(v * 100) + '%';
@@ -23,6 +24,10 @@ export function analisar(L, { ano, mes, perfil }, cfg, hoje) {
     add(p < .1 ? 'atencao' : p >= .2 ? 'bom' : 'info', `Você poupou ${P(p)} do que ganhou`, p < .1 ? 'Abaixo de 10%, qualquer imprevisto vira dívida. Veja abaixo onde cortar.' : p >= .2 ? 'Acima de 20%, uma referência comum de boa folga financeira.' : 'Entre 10% e 20%: razoável, com espaço para melhorar.');
   }
 
+  if (t.reserva) add('bom', `${R(t.reserva)} dos gastos já estavam guardados`, `${[...new Set(A.filter(l => l.usoReserva).map(l => l.reserva))].join(', ')}. Esse dinheiro foi separado antes, então não pesa de novo no resultado ${mes ? 'do mês' : 'do ano'}.`);
+  const semVinculo = A.filter(l => l.tipo === 'gasto' && !l.reserva && !l.semReserva && !l.semDia && reservasPara(l, L, cfg).length);
+  if (semVinculo.length) add('atencao', `${semVinculo.length} ${semVinculo.length > 1 ? 'gastos podem' : 'gasto pode'} ter saído de uma reserva`, `${semVinculo.slice(0, 4).map(l => `${l.descricao || l.sub || l.categoria} (${R(l.valor)}) com ${reservasPara(l, L, cfg)[0].nome}`).join('; ')}. Abra o lançamento e escolha a reserva em “Pago com reserva”.`);
+
   let economia = 0;
   if (mes) {
     // Compara com a média dos 3 meses anteriores que tenham dados.
@@ -31,7 +36,7 @@ export function analisar(L, { ano, mes, perfil }, cfg, hoje) {
     if (ant.length) {
       const media = nome => ant.reduce((s, X) => s + soma(X.filter(l => l.tipo === 'gasto' && l.categoria === nome)), 0) / ant.length;
       const nomes = [...new Set([...cats.map(c => c.nome), ...ant.flatMap(X => agrupar(X, 'gasto').map(c => c.nome))])];
-      const v = nomes.map(nome => { const x = cats.find(c => c.nome === nome)?.valor || 0, md = media(nome); return { nome, x, md, d: x - md }; }).sort((p, q) => q.d - p.d);
+      const v = nomes.map(nome => { const uso = A.reduce((s, l) => s + (l.tipo === 'gasto' && l.categoria === nome ? l.usoReserva || 0 : 0), 0), x = (cats.find(c => c.nome === nome)?.valor || 0) - uso, md = media(nome); return { nome, x, md, d: x - md }; }).sort((p, q) => q.d - p.d);
       const base = ant.length > 1 ? `a média dos ${ant.length} meses anteriores` : 'o mês anterior';
       for (const c of v.filter(c => c.d > 10000 && c.x > c.md * 1.25).slice(0, 3)) {
         economia += c.d;
@@ -77,7 +82,7 @@ export function analisar(L, { ano, mes, perfil }, cfg, hoje) {
     const cart = G.filter(l => /^cart[aã]o/i.test(l.categoria)).map(l => l.valor);
     for (const l of G) if (!/^cart[aã]o/i.test(l.categoria) && l.valor % 100 && cart.includes(l.valor)) dup.push(`${R(l.valor)} em ${l.categoria}${mes ? '' : ` (${MESES[m - 1]})`}`);
     const vistos = new Set();
-    for (const l of G) if (!l.semDia) { const k = [l.data, l.valor, l.categoria, l.local].join('|'); if (vistos.has(k)) dup.push(`${R(l.valor)} em ${l.categoria}, duas vezes em ${l.data.slice(8)}/${l.data.slice(5, 7)}`); vistos.add(k); }
+    for (const l of G) if (!l.semDia && !l.repetido) { const k = [l.data, l.valor, l.categoria, l.local].join('|'); if (vistos.has(k)) dup.push(`${R(l.valor)} em ${l.categoria}, duas vezes em ${l.data.slice(8)}/${l.data.slice(5, 7)}`); vistos.add(k); }
   }
   if (dup.length) add('atencao', 'Possível lançamento em dobro', `${dup.slice(0, 6).join('; ')}. O mesmo valor aparece duas vezes${dup.some(d => !d.includes('duas vezes')) ? ', uma delas no cartão' : ''}. Confira.`);
 

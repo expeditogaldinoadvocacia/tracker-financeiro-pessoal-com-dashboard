@@ -1,0 +1,41 @@
+import { test } from 'node:test'; import assert from 'node:assert/strict';
+import { interpretar } from '../js/parser.js'; import { PADRAO } from '../js/padroes.js';
+import { reservas, reservasPara, vincular } from '../js/reservas.js'; import { semelhante } from '../js/semelhantes.js';
+import { totais, saldosEm, porBanco } from '../js/calc.js';
+const cfg = { ...PADRAO, categorias: [...PADRAO.categorias, { tipo: 'aplicacao', nome: 'Reserva IPVA', palavras: 'ipva**', cobre: 'ipva' }, { tipo: 'aplicacao', nome: 'Gastos de Começo de Ano', palavras: '', cobre: 'ipva, oab, anuidade, matricula, material escolar' }], empresas: ['Firma'], hoje: '2027-01-15', historico: new Map() };
+let k = 0; const l = (tipo, data, valor, categoria, x = {}) => ({ id: 'i' + ++k, tipo, data, valor, categoria, sub: '', perfil: 'Pessoal', conta: '', local: '', descricao: '', ...x });
+const P = f => { const r = interpretar(f, cfg).map((x, i) => ({ ...x, id: 'n' + ++k })); return r.length > 1 ? r : r[0]; };
+const G = [l('aplicacao', '2026-10-05', 60000, 'Reserva IPVA', { conta: 'pf', banco: 'Nubank' }), l('aplicacao', '2026-11-05', 40000, 'Reserva IPVA', { conta: 'pf', banco: 'Nubank' }), l('aplicacao', '2026-05-01', 500000, 'Gastos de Começo de Ano', { banco: 'Inter' })];
+test('guardar para o IPVA vai para a reserva certa', () => assert.equal(P('guardei 200 reais para o IPVA no Nubank').categoria, 'Reserva IPVA'));
+test('sugere a reserva específica antes da geral', () => assert.deepEqual(reservasPara(P('paguei 900 reais de IPVA no pix da PF'), G, cfg).map(x => x.nome), ['Reserva IPVA', 'Gastos de Começo de Ano']));
+test('material escolar usa a reserva geral; almoço não sugere nada', () => { assert.equal(reservasPara(P('paguei 300 de material escolar'), G, cfg)[0].nome, 'Gastos de Começo de Ano'); assert.equal(reservasPara(P('gastei 300 no almoço'), G, cfg).length, 0); });
+for (const f of ['paguei 900 reais de IPVA com a reserva no pix da PF', 'paguei 900 reais do IPVA com o dinheiro que eu guardei, no pix da PF', 'usei 900 reais da reserva do IPVA para pagar o IPVA no pix da PF']) test(f, () => { const x = P(f); assert.equal(x.tipo, 'gasto'); assert.ok(x.daReserva); assert.equal(x.categoria, 'Impostos'); assert.equal(x.sub, 'IPVA'); assert.equal(x.forma, 'pix'); assert.equal(x.conta, 'pf'); });
+test('gasto coberto não desconta duas vezes', () => {
+  const x = vincular(l('gasto', '2027-01-10', 130000, 'Impostos', { conta: 'pf' }), 'Reserva IPVA', G, {}), t = totais([x]);
+  assert.deepEqual([x.usoReserva, x.banco, t.gasto, t.saldo], [100000, 'Nubank', 130000, -30000]);
+  assert.equal(saldosEm([x], { data: '2027-01-01', especie: 0, pf: 50000, pj: 0 }, '2027-01-31').pf, 20000);
+  assert.equal(porBanco([...G, x]).find(b => b.nome === 'Nubank')?.valor ?? 0, 0);
+  assert.equal(reservas([...G, x]).get('Reserva IPVA').saldo, 0);
+});
+test('resgate anterior não conta em dobro', () => {
+  const r = l('movimentacao', '2027-01-09', 100000, 'Resgate de aplicação', { conta: 'aplicacao', destino: 'pf', reserva: 'Reserva IPVA', banco: 'Nubank' }), x = vincular(l('gasto', '2027-01-10', 100000, 'Impostos', { conta: 'pf' }), 'Reserva IPVA', [...G, r], {});
+  assert.equal(x.usoResgatado, 100000); assert.equal(saldosEm([r, x], { data: '2027-01-01', especie: 0, pf: 0, pj: 0 }, '2027-01-31').pf, 0); assert.equal(porBanco([...G, r, x]).find(b => b.nome === 'Nubank')?.valor ?? 0, 0);
+});
+test('resgate por voz identifica a reserva', () => assert.equal(P('resgatei 500 reais da reserva do IPVA no Nubank para a conta PF').reserva, 'Reserva IPVA'));
+test('correção do valor guardado e edição', () => { assert.equal(vincular(l('gasto', '2027-01-10', 90000, 'Impostos'), 'Reserva IPVA', G, { 'Reserva IPVA': -70000 }).usoReserva, 30000); const x = vincular(l('gasto', '2027-01-10', 90000, 'Impostos'), 'Reserva IPVA', G, {}); assert.equal(vincular({ ...x, valor: 50000 }, 'Reserva IPVA', [...G, x], {}).usoReserva, 50000); assert.equal(vincular(x, '', G, {}).usoReserva, 0); });
+
+const D = (a, b, sim, antes = []) => test(`${sim ? 'parecido' : 'diferente'}: ${a} / ${b}`, () => { const x = P(a), s = semelhante(P(b), [...antes, x]); assert.equal(!!s, sim, JSON.stringify(s)); });
+D('gastei 45 reais de almoço no Sabor Caseiro no pix da PF', 'paguei 45 no restaurante Sabor Caseiro', true);
+D('gastei 45 reais de almoço no Sabor Caseiro no pix da PF', 'almocei por 45 reais', true);
+D('gastei 45,90 no Sabor Caseiro', 'gastei 45 reais no Sabor Caseiro', true);
+D('recebi 1000 reais de honorários da Maria ontem', 'a Maria me pagou 1000 reais', true);
+D('recebi 1000 reais de honorários da Maria', 'recebi 1000 reais de honorários do João', false);
+D('abasteci 200 reais no posto Ipiranga', 'gastei 200 reais de gasolina', true);
+D('gastei 50 reais no mercado', 'gastei 50 reais na farmácia', false);
+D('gastei 20 reais na padaria', 'gastei 80 reais na padaria', false);
+D('saquei 300 reais da PF', 'saquei 300 reais da PF', true);
+D('paguei 130 da diarista dia 5', 'paguei 130 da diarista dia 12', false);
+D('paguei 150 reais de ipva', 'paguei 150 reais de iptu', false);
+test('conta mensal repetida com valor um pouco diferente', () => { const h = [10, 11, 12].map(m => l('gasto', `2026-${m}-08`, 20000, 'Energia', { sub: 'Casa' })); assert.ok(semelhante(P('paguei 203 reais da conta de luz da casa'), [...h, l('gasto', '2027-01-03', 20100, 'Energia', { sub: 'Casa' })])); assert.equal(semelhante(P('paguei 203 reais da conta de luz da casa'), h), null); });
+test('hábito diário não dispara alerta', () => { const h = [11, 12, 13, 14].map(d => l('gasto', `2027-01-${d}`, 2000, 'Alimentação', { local: 'Cantina' })); assert.equal(semelhante(P('gastei 20 reais na Cantina'), h), null); assert.ok(semelhante(P('gastei 20 reais na Cantina ontem'), h)); });
+test('dezembro lançado da planilha, sem dia', () => assert.ok(semelhante(P('gastei 127,50 de gasolina dia 20 de dezembro'), [l('gasto', '2026-12-01', 12750, 'Veículo (Gasolina/Manutenção)', { semDia: true })])));

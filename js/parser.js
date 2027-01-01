@@ -127,7 +127,7 @@ const contaDe = n => {
   return r.sort((x, y) => x.a - y.a);
 };
 const V = {
-  gasto: /\b(gastei|paguei|comprei|gasto|gastamos|pagamos|compramos|despesa|compra|pagamento|abasteci|almocei|jantei|lanchei|custou|emprestei)\b/,
+  gasto: /\b(usei|gastei|paguei|comprei|gasto|gastamos|pagamos|compramos|despesa|compra|pagamento|abasteci|almocei|jantei|lanchei|custou|emprestei)\b/,
   ganho: /\b(recebi|recebemos|recebimento|recebido|ganhei|ganho|entrou|entraram|entrada de|caiu|caiu na conta|me pagou|me pagaram|me (?:deu|deram|transferiu|depositou|mandou|enviou)|pagaram|depositaram|depositou|faturei|vendi|restituicao|rendeu|reembolso)\b/,
   aplicacao: /\b(apliquei|aplicar|aplicacao|aplicado|investi|investir|investimento em|guardei|guardar|poupei|poupar|reservei|reservar|separei|aportei|aporte|juntei)\b/,
 };
@@ -168,6 +168,7 @@ function umLancamento(txt, base, ctx) {
   let tipo = ['gasto', 'ganho', 'aplicacao'].sort((a, b) => primeiro(a) - primeiro(b))[0];
   const semVerbo = primeiro(tipo) === 1e9;
   if (semVerbo) tipo = base.tipo || 'gasto';
+  if (semVerbo && !base.tipo && /\breserva\b/.test(n) && !/\b(da|com a|pela) reserva\b/.test(n)) tipo = 'aplicacao';
   let mov = null;
   if (/\b(saquei|saque|sacar)\b/.test(n)) mov = ['Saque', contas[0]?.k || '', 'especie'];
   else if (/\b(resgatei|resgate)\b/.test(n)) mov = ['Resgate de aplicação', 'aplicacao', contas[0]?.k || 'pf'];
@@ -180,6 +181,11 @@ function umLancamento(txt, base, ctx) {
   }
   if (/\b(estorno|estornaram|devolucao|devolveram)\b/.test(n)) { tipo = 'gasto'; L.valor = -L.valor; }
 
+  // "com a reserva do IPVA", "com o dinheiro que guardei": o gasto sai de uma aplicação.
+  if (tipo === 'gasto' && !mov) {
+    const re = /(?:\b(?:com|usando|usei|tirei|tirando|de|d[ao]|pel[ao]|na|n?o|a|minha|meu) )*(?:\b(?:dinheiro|valor|quantia) )?(?:\b(?:com|da|pela|na) (?:a )?(?:minha )?reserva(?: (?:d[aeo]s?|para|pra) (?:o |a )?[a-z0-9]+(?: de ano)?)?|\bque (?:eu )?(?:ja )?(?:guardei|juntei|separei|reservei|estava (?:guardado|separado|reservado)|tinha (?:guardado|juntado|separado))(?: (?:para|pra|pro) (?:isso|ele|ela))?|\b(?:dinheiro|valor) (?:guardado|separado|reservado))\b/;
+    const m = re.exec(r); if (m) { L.daReserva = true; corta(m.index, m.index + m[0].length); }
+  }
   let nc = n; // texto usado para escolher a categoria
   for (const [k, re] of FORMA) { const m = re.exec(r); if (m && !(k === 'credito' && fatura) && !(k === 'deposito' && mov)) { L.forma ||= k; corta(m.index, m.index + m[0].length); nc = apaga(nc, m.index, m.index + m[0].length); if (k !== 'credito') break; } }
   L.forma ||= base.forma || '';
@@ -225,7 +231,8 @@ function umLancamento(txt, base, ctx) {
     if (s.length > 2) L.descricao = bonito(s);
   }
 
-  if (mov) return { ...L, tipo: 'movimentacao', categoria: mov[0], conta: mov[1], destino: mov[2], perfil: '', forma: L.forma, descricao: '', local: '', falta: [!mov[1] && 'conta', !mov[2] && 'destino'].filter(Boolean), certeza: 9 };
+  const resg = mov?.[1] === 'aplicacao' && classificar('aplicacao', n.replace(/aplicac\w+|investiment\w+/g, ' '), ctx);
+  if (mov) return { ...L, reserva: resg?.certeza >= 3 ? resg.cat.nome : '', tipo: 'movimentacao', categoria: mov[0], conta: mov[1], destino: mov[2], perfil: '', forma: L.forma, descricao: '', local: '', falta: [!mov[1] && 'conta', !mov[2] && 'destino', resg && resg.certeza < 3 && 'reservaMov'].filter(Boolean), certeza: 9 };
   if (fatura && tipo === 'gasto') L.fatura = true;
   if (L.descricao && tem(norm(L.local), norm(L.descricao))) L.descricao = '';
   let { cat, certeza } = classificar(tipo, nc, ctx, [L.local, L.descricao]);

@@ -19,7 +19,7 @@ async function rodada() {
   const limpo = ({ sujo, ...r }) => r;
   const lanc = (await todos('lanc')).filter(r => r.sujo).map(limpo);
   const conf = (await todos('config')).filter(r => r.sujo).map(limpo);
-  let i = 0, mudou = 0;
+  let i = 0, mudou = 0, antigo = false;
   do {
     const parte = lanc.slice(i, i + LOTE), c = i === 0 ? conf : [];
     const r = await chamar(url, { acao: 'sync', token, desde: (await meta('rev')) || 0, lancamentos: parte, config: c });
@@ -27,10 +27,10 @@ async function rodada() {
     await confirmar('config', 'k', c);
     mudou += await mesclar('lanc', 'id', r.lancamentos);
     mudou += await mesclar('config', 'k', r.config);
-    await setMeta('rev', r.rev);
+    await setMeta('rev', r.rev); antigo = !(r.versao >= 2);
     i += LOTE;
   } while (i < lanc.length);
   await setMeta('ultimaSync', Date.now());
-  return { estado: 'ok', mudou };
+  return { estado: 'ok', mudou, antigo };
 }
 export const sincronizar = () => navigator.locks ? navigator.locks.request('sync', rodada) : rodada();
