@@ -341,7 +341,8 @@ function detalheCat(nome, tipo) {
 }
 
 // ---------- voz ----------
-let rec = null, ultimos = [], pedido = 0, livreEm = 0, soltando = Promise.resolve(), tFala;
+let rec = null, ultimos = [], pedido = 0, livreEm = 0, soltando = null, tFala;
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const pausa = ms => new Promise(r => setTimeout(r, ms));
 /** Para a voz do aplicativo. Devolve true se ela estava falando: o celular precisa de um instante para liberar o som. */
 function calar() { clearTimeout(tFala); const v = window.speechSynthesis; if (!v || !(v.speaking || v.pending)) return false; v.cancel(); return true; }
@@ -352,7 +353,7 @@ const falar = t => {
 /** Encerra a escuta atual e guarda o momento em que o microfone fica livre de verdade. */
 function soltarMic() {
   pedido++; const r = rec; rec = null; if (!r) return;
-  soltando = new Promise(ok => { const fim = () => { livreEm = Date.now(); ok(); }; r.onstart = r.onresult = r.onerror = r.onspeechstart = null; r.onend = fim; setTimeout(fim, 1200); });
+  soltando = new Promise(ok => { const fim = () => { livreEm = Date.now(); soltando = null; ok(); }; r.onstart = r.onresult = r.onerror = r.onspeechstart = null; r.onend = fim; setTimeout(fim, 1200); });
   try { r.abort(); } catch { /* já encerrada */ }
 }
 function telaVoz(msg = '', texto = '') {
@@ -367,19 +368,24 @@ async function ouvir(_, __, tentativa = 1) {
   if (!SR) return telaVoz('Este navegador não tem reconhecimento de voz. Use o microfone do teclado no campo abaixo, ou abra no Chrome.');
   if (!navigator.onLine) { telaVoz('Sem internet, a escuta não funciona. Escreva ou use o microfone do teclado: o lançamento fica salvo e sincroniza depois.'); return dlg.querySelector('textarea').focus(); }
   if (!dlg.querySelector('.onda')) telaVoz();
+  dlg.querySelector('.travou')?.remove();
   const meu = ++pedido, tela = t => { const f = $('#fala'); if (f) f.textContent = t; }, falava = calar();
-  tela('Preparando o microfone…');
   // Abrir o microfone antes de a escuta anterior (ou a voz do aplicativo) terminar deixa o celular "ouvindo" mudo.
-  await soltando; await pausa(Math.max(falava ? 600 : 0, livreEm + 500 - Date.now(), 0));
+  // Sem nada a esperar, abre no mesmo instante do toque: no iPhone, a escuta que começa atrasada pode ficar muda.
+  const resta = () => Math.max(falava ? 600 : 0, livreEm + 500 - Date.now(), 0);
+  if (soltando || resta()) { tela('Preparando o microfone…'); await soltando; await pausa(resta()); }
   if (meu !== pedido || !dlg.open || !dlg.querySelector('.onda')) return;
+  const passos = [], anota = n => passos.push(`${n}${Math.round((Date.now() - inicio) / 100) / 10}`);
   let texto = '', erro = '', ouviu = false, tMudo, tFim, acabou = false; const r = rec = new SR(), inicio = Date.now();
   r.lang = 'pt-BR'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
   const fim = () => {
     if (acabou || rec !== r) return; acabou = true; clearTimeout(tMudo); clearTimeout(tFim); rec = null; livreEm = Date.now();
     dlg.querySelector('.onda')?.classList.remove('on'); if (!dlg.open) return;
     if (texto.trim()) return entender(texto);
-    if (!ouviu && tentativa < 2 && (!erro || erro === 'mudo' || (erro === 'no-speech' && Date.now() - inicio < 2500))) return ouvir(0, 0, tentativa + 1); // tenta de novo sozinho
-    tela({ 'not-allowed': 'O microfone está bloqueado. Libere a permissão nas configurações do navegador para este site.', 'service-not-allowed': 'O reconhecimento de voz não está disponível aqui. No iPhone, ative a Siri e o Ditado, ou use o microfone do teclado.', network: 'O reconhecimento de voz precisa de internet. Escreva abaixo.', 'audio-capture': 'O microfone está em uso por outro aplicativo ou não foi encontrado.', mudo: 'O celular não liberou o microfone. Toque nele para tentar de novo, ou escreva abaixo.' }[erro] || 'Não ouvi nada. Toque no microfone e tente de novo.');
+    if (IOS && !ouviu && erro !== 'not-allowed') erro = 'mudo';
+    if (!IOS && !ouviu && tentativa < 2 && (!erro || erro === 'mudo' || (erro === 'no-speech' && Date.now() - inicio < 2500))) return ouvir(0, 0, tentativa + 1); // tenta de novo sozinho
+    tela({ 'not-allowed': 'O microfone está bloqueado. Libere a permissão nas configurações do navegador para este site.', 'service-not-allowed': 'O reconhecimento de voz não está disponível aqui. No iPhone, ative a Siri e o Ditado, ou use o microfone do teclado.', network: 'O reconhecimento de voz precisa de internet. Escreva abaixo.', 'audio-capture': 'O microfone está em uso por outro aplicativo ou não foi encontrado.', mudo: 'O celular travou o microfone do aplicativo.' }[erro] || 'Não ouvi nada. Toque no microfone e tente de novo.');
+    if (erro === 'mudo') micTravado(passos);
   };
   // Se o celular não avisar que terminou, encerra por conta própria em vez de esperar para sempre.
   r.encerrar = ms => { clearTimeout(tFim); tFim = setTimeout(() => { if (rec !== r) return; soltarMic(); rec = r; fim(); }, ms); };
@@ -389,7 +395,16 @@ async function ouvir(_, __, tentativa = 1) {
   r.onerror = e => { erro = e.error === 'aborted' ? '' : e.error; };
   r.onend = fim;
   tMudo = setTimeout(() => { if (rec === r && !texto) { erro = 'mudo'; r.encerrar(0); } }, 8000);
-  try { r.start(); } catch { erro = 'mudo'; fim(); }
+  for (const [ev, n] of [['start', 'i'], ['audiostart', 'a'], ['soundstart', 's'], ['speechstart', 'f'], ['result', 'r'], ['nomatch', 'n'], ['error', 'e'], ['end', 'z']]) r.addEventListener?.(ev, e => anota(n + (e.error ? `(${e.error})` : '')));
+  try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { /* só existe no iPhone */ }
+  try { r.start(); } catch (x) { anota('x' + x.name); erro = 'mudo'; fim(); }
+}
+/** Saída que não depende do microfone do navegador: o ditado do próprio teclado. */
+function micTravado(passos) {
+  const f = $('#fala'); if (!f) return;
+  const so = IOS ? 'iOS ' + (/OS (\d+[_.]\d+)/.exec(navigator.userAgent)?.[1].replace('_', '.') || '?') : /Android/.test(navigator.userAgent) ? 'Android' : 'PC', cr = /(?:Chrome|CriOS|Version)\/(\d+)/.exec(navigator.userAgent)?.[1] || '?';
+  f.insertAdjacentHTML('afterend', `<div class="alerta travou"><b>Use o microfone do teclado</b><span class="sub">Toque no botão abaixo e depois no microfone do teclado do celular. Fale normalmente e toque em Registrar.</span><button type="button" class="btn p" data-teclado>Abrir o teclado</button><span class="sub">Ou feche o aplicativo por completo e abra de novo.</span><span class="sub codigo">Código: ${esc([so, cr, matchMedia('(display-mode: standalone)').matches || navigator.standalone ? 'ícone' : 'navegador', S.falar ? 'voz ligada' : 'voz desligada', passos.join(' ')].join(' · '))}</span></div>`);
+  dlg.querySelector('[data-teclado]').onclick = () => dlg.querySelector('textarea').focus();
 }
 async function entender(frase) {
   const ap = /^(?:por favor |pode )?(?:apag|exclu|remov|desfa[cz])\w*(?: (?:o|a|meu|minha|esse|essa|este|esta|isso))*( ultim[oa])?(?: (lancamento|registro|gasto|ganho|aplicacao))?[.!]?$/.exec(norm(frase).trim());
@@ -609,7 +624,7 @@ async function telaEntrar(erro = '') {
   if (rosto) { rosto.onclick = porRosto; }
 }
 async function entrar(primeira) {
-  S.dentro = true; await carregar(); S.bio = !!await meta('bio'); S.falar = (await meta('falar')) ?? true;
+  S.dentro = true; await carregar(); S.bio = !!await meta('bio'); if (IOS && !await meta('falarIOS')) { await setMeta('falarIOS', 1); await setMeta('falar', false); } S.falar = (await meta('falar')) ?? true;
   navigator.storage?.persist?.(); render(); if (primeira && S.url) await sinc(true); else sinc();
   const ac = new URLSearchParams(location.search).get('acao'); if (ac) { history.replaceState(null, '', location.pathname); ac === 'voz' ? A.voz() : A.novo(); }
   if (primeira && await Acesso.temBiometria()) { abrir('Entrar mais rápido', `<p>Quer usar o rosto ou a digital deste aparelho nas próximas vezes? A senha continua valendo.</p><div class="acoes"><button class="btn" data-act="fechar">Agora não</button><button class="btn p" id="sim">Ativar</button></div>`); $('#sim').onclick = async () => { await A.bio(); fechar(); }; }
